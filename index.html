@@ -1,0 +1,181 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="筋トレ">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><title>筋トレ記録</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--fg:#111;--sub:#63636b;--ac:#0a6cff;--line:#0000001a;--glass:#ffffffa8;--hi:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--fg:#fff;--sub:#a1a1a8;--ac:#0a84ff;--line:#ffffff1f;--glass:#2c2c2ea6;--hi:#ffffff40}}
+*{box-sizing:border-box;touch-action:manipulation}
+body{margin:0;background:var(--bg) radial-gradient(circle at 15% 0,#0a84ff2e,#0000 55%) fixed;color:var(--fg);font:17px -apple-system,sans-serif;padding:env(safe-area-inset-top) 16px calc(340px + env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:18px;min-height:48px;padding:6px 14px}
+button{border-radius:99px;transition:transform .15s}button:active{transform:scale(.96)}
+.p{background:var(--ac);color:#fff;font-weight:700;box-shadow:inset 0 1px #ffffff66}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}.row>.g{flex:1;min-width:0}
+.num{background:var(--card);border-radius:28px;padding:8px}.num input{width:100%;border:0;font-size:44px;font-weight:700;text-align:center}.num button{width:80px;min-height:76px;font-size:32px;background:var(--bg)}
+h2{font-size:22px;margin:18px 0 6px}h3{font-size:17px;margin:14px 0 4px}small{color:var(--sub)}
+.set{display:block;width:100%;text-align:left;margin:6px 0;border-radius:20px;min-height:56px}
+footer{position:fixed;left:10px;right:10px;bottom:max(8px,env(safe-area-inset-bottom))}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:1px solid var(--line);border-top-color:var(--hi);border-radius:32px;padding:8px;margin-top:8px;box-shadow:0 8px 24px #0002}
+.glass .row{margin:0;gap:4px}.glass button{flex:1;padding:4px;background:var(--glass)}.glass button.p{background:var(--ac)}
+#act button{width:100%;min-height:64px;font-size:21px;box-shadow:0 6px 20px #0004}
+#ring{--p:1;width:116px;height:116px;flex:none;border-radius:50%;background:conic-gradient(var(--ac) calc(var(--p)*1turn),var(--line) 0);display:grid;place-items:center}
+#time{width:100px;height:100px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+#pre button{font-size:13px;min-height:44px}#info{display:block;text-align:center;margin-bottom:4px;font-size:13px}
+.done{animation:pop .4s}@keyframes pop{50%{transform:scale(1.04)}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:var(--card)}}
+@media(prefers-reduced-transparency:reduce){.glass{background:var(--card);backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+dialog{width:92%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:28px}dialog input,dialog select{width:100%;margin:4px 0 10px}
+</style></head><body>
+<main id="m"></main>
+<footer>
+<div id="act"></div>
+<div class="glass" id="timer"><div class="row"><div id="ring"><div id="time"></div></div><div class="g"><small id="info"></small><div class="row"><button onclick="toggle()" id="tg">開始</button><button onclick="reset()">戻す</button><button onclick="custom()">時間</button></div><div class="row" id="pre"></div></div></div></div>
+<nav class="glass row"><button id="t-rec" onclick="go('rec')">筋トレ</button><button id="t-cardio" onclick="go('cardio')">有酸素</button><button id="t-hist" onclick="go('hist')">履歴</button><button id="t-set" onclick="go('set')">設定</button></nav>
+</footer>
+<dialog id="d"></dialog>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const day=(t=new Date())=>new Date(t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const init={胸:'スミス,ベンチプレス,スミスマシンベンチプレス,チェストプレス,ペックフライ',背中:'懸垂,プーリーロー,ラットプルダウン,アシストチンニング,シーテッドロー',肩:'ケーブルアップライトロー',腕:'ケーブルプレスダウン,アームカール,ケーブルアームカール,トライセプスプレスダウン',脚:'スクワット,レッグプレス,レッグカール',腹筋:'',その他:''};
+let S={v:1,cats:Object.keys(init),ex:[],logs:[],rest:90,auto:true,end:0,left:0,start:0},db,view='rec',cur='',cat='★',hs='',busy=0;
+Object.entries(init).forEach(([c,l])=>l&&l.split(',').forEach(n=>S.ex.push({id:uid(),n,c,step:2.5})));
+const save=()=>{const t=db.transaction('s','readwrite');t.objectStore('s').put(S,1);t.onabort=()=>alert('保存に失敗しました。空き容量を確認してください')};
+const q=indexedDB.open('kintore',1);
+q.onupgradeneeded=()=>q.result.createObjectStore('s');
+q.onerror=()=>$('#m').textContent='保存領域を開けません。プライベートブラウズを解除してください';
+q.onsuccess=()=>{db=q.result;const g=db.transaction('s').objectStore('s').get(1);g.onsuccess=()=>{if(g.result)S=g.result;navigator.storage?.persist?.();draw();tick()}};
+const ex=id=>S.ex.find(e=>e.id===id);
+const of=(id,d)=>S.logs.filter(l=>l.ex===id&&l.d===d);
+const prevDay=id=>S.logs.filter(l=>l.ex===id&&l.d<day()).map(l=>l.d).sort().pop();
+const txt=l=>`${l.w}kg × ${l.r}回`;
+const btn=(l,i)=>`<button class="set" onclick="editSet('${l.id}')">${i+1}　${txt(l)}</button>`;
+const note=(d,id)=>S.notes?.[d+'|'+id]||'';
+function setNote(id,v){(S.notes??={})[day()+'|'+id]=v;save()}
+const copyBtn=d=>`<button class="p set" onclick="copyMemo('${d}',this)">${+d.slice(5,7)}/${+d.slice(8)} をメモ用にコピー</button>`;
+function memo(d){
+ return [`${+d.slice(5,7)}/${+d.slice(8)}`,...new Set(S.logs.filter(l=>l.d===d).map(l=>l.ex))].map(id=>{
+  const n=note(d,id).trim();
+  return [ex(id)?.n??'不明',...(n?[`(${n})`]:[]),...of(id,d).map((l,i)=>`${i+1}. ${l.w}×${l.r}`)].join('\n');
+ }),...['ウォーキング','ランニング'].map(t=>{const L=(S.cardio||[]).filter(c=>c.d===d&&c.type===t);return L.length?[t,...L.map((c,i)=>`${i+1}. ${ctxt(c)}`)].join('\n'):''}).filter(Boolean)].join('\n\n');
+}
+function copyMemo(d,b){
+ const t=memo(d);
+ navigator.clipboard.writeText(t).then(()=>b.textContent='✓ コピーしました').catch(()=>prompt('長押しでコピーしてください',t));
+}
+let ct='ウォーキング';
+const ctxt=c=>`${(+c.sp).toFixed(1)}km/h ${+c.inc}% ${Math.floor(c.sec/60)}分${c.sec%60?c.sec%60+'秒':''}`;
+const cbtn=c=>`<button class="set" onclick="editCardio('${c.id}')">${esc(c.type)}　${ctxt(c)}</button>`;
+const total=L=>L.length?`合計 ${mm(L.reduce((a,c)=>a+c.sec,0))}・推定 ${L.reduce((a,c)=>a+c.sp*c.sec/3600,0).toFixed(2)}km`:'';
+const cardioDay=d=>{const L=(S.cardio||[]).filter(c=>c.d===d);return L.length?`<h3>有酸素</h3>${L.map(cbtn).join('')}<small>${total(L)}</small>`:''};
+function addCardio(){
+ const sp=+$('#sp').value,inc=+$('#inc').value,sec=Math.round(+$('#mi').value*60+ +$('#se').value);
+ if(Date.now()-busy<800)return;
+ if(!(sp>0&&inc>=0&&sec>0))return alert('速度と時間を確認してください');
+ busy=Date.now();S.cardio.push({id:uid(),d:day(),type:ct,sp,inc,sec});save();draw();
+ const b=$('#act button');b.textContent='✓ 記録しました';b.classList.add('done');
+}
+function editCardio(id){const c=S.cardio.find(x=>x.id===id);
+ form('有酸素を編集',`速度<input name="sp" type="number" step="any" min="0.1" required value="${+c.sp}">傾斜<input name="inc" type="number" step="any" min="0" required value="${+c.inc}">時間（秒）<input name="sec" type="number" min="1" required value="${+c.sec}">`,f=>{c.sp=+f.sp.value;c.inc=+f.inc.value;c.sec=+f.sec.value},()=>S.cardio=S.cardio.filter(x=>x!==c))}
+function go(v){view=v;cur='';draw();scrollTo(0,0)}
+function draw(){
+ let h='',act='';
+ if(view==='rec'&&!cur){
+  h=S.start?`<div class="row"><span class="g">経過 <b id="el"></b></span><button onclick="finish()">トレーニング終了</button></div>`:`<div class="row"><button class="p g" onclick="S.start=Date.now();save();draw()">本日のトレーニングを開始</button></div>`;
+  if([...S.logs,...(S.cardio||[])].some(l=>l.d===day()))h+=copyBtn(day());
+  h+='<div class="row" style="flex-wrap:wrap">'+['★',...S.cats].map((c,i)=>`<button class="${c===cat?'p':''}" onclick="cat=['★',...S.cats][${i}];draw()">${esc(c)}</button>`).join('')+'</div>';
+  const list=S.ex.filter(e=>!e.hide&&(cat==='★'?e.fav||of(e.id,day()).length:e.c===cat));
+  h+=list.map(e=>`<button class="set" onclick="pick('${e.id}')">${esc(e.n)} <small>${of(e.id,day()).length||''}</small></button>`).join('')||'<p>カテゴリーを選んでください。★は「種目・設定」で登録できます。</p>';
+ }else if(view==='rec'){
+  const e=ex(cur),now=of(cur,day()),p=prevDay(cur),old=p?of(cur,p):[];
+  const base=old[now.length]||now.at(-1)||old.at(-1)||{w:20,r:10};
+  const num=(id,v,s,u)=>`<div class="row num"><button onclick="bump('${id}',${-s})">−</button><div class="g"><input id="${id}" type="number" inputmode="decimal" value="${v}" aria-label="${u}"></div><button onclick="bump('${id}',${s})">＋</button></div>`;
+  act=`<button class="p" onclick="record()">${now.length+1}セット目を記録</button>`;
+  h=`<div class="row"><button onclick="cur='';draw()">戻る</button><h2 class="g">${esc(e.n)}</h2></div><small>重量 (kg)</small>${num('w',base.w,e.step,'重量')}<small>回数</small>${num('r',base.r,1,'回数')}
+  
+  <textarea class="set" rows="2" placeholder="この種目のメモ（任意）" aria-label="メモ" style="font:inherit" oninput="setNote('${cur}',this.value)">${esc(note(day(),cur))}</textarea>${p&&note(p,cur)?`<small>前回のメモ: ${esc(note(p,cur))}</small>`:''}
+  <h3>今日</h3>${now.map(btn).join('')||'<small>まだ記録はありません</small>'}
+  <h3>前回 ${p||''}</h3>${old.map((l,i)=>`<button class="set" onclick="$('#w').value=${+l.w};$('#r').value=${+l.r}">${i+1}　${txt(l)}</button>`).join('')||'<small>なし</small>'}`;
+ }else if(view==='cardio'){
+  const C=(S.cardio??=[]),b=C.filter(c=>c.type===ct).at(-1)||{sp:ct==='ランニング'?8:5,inc:1,sec:600};
+  const num=(id,v,s,u)=>`<small>${u}</small><div class="row num"><button onclick="bump('${id}',${-s})">−</button><div class="g"><input id="${id}" type="number" inputmode="decimal" value="${v}" aria-label="${u}"></div><button onclick="bump('${id}',${s})">＋</button></div>`;
+  const today=C.filter(c=>c.d===day()),past=C.filter(c=>c.d<day()),last=past.map(c=>c.d).sort().pop();
+  h='<div class="row">'+['ウォーキング','ランニング'].map(t=>`<button class="g ${t===ct?'p':''}" onclick="ct='${t}';draw()">${t}</button>`).join('')+'</div>'+num('sp',b.sp,.5,'速度 (km/h)')+num('inc',b.inc,1,'傾斜 (%)')+num('mi',Math.floor(b.sec/60),1,'時間 (分)')+num('se',b.sec%60,10,'時間 (秒)')+
+  `<h3>今日</h3>${today.map(cbtn).join('')}<small>${total(today)}</small><h3>前回 ${last||''}（タップで呼び出し）</h3>`+past.filter(c=>c.d===last).map(c=>`<button class="set" onclick="ct='${c.type==='ランニング'?'ランニング':'ウォーキング'}';draw();$('#sp').value=${+c.sp};$('#inc').value=${+c.inc};$('#mi').value=${Math.floor(c.sec/60)};$('#se').value=${c.sec%60}">${esc(c.type)} ${ctxt(c)}</button>`).join('');
+  act='<button class="p" onclick="addCardio()">区間を記録</button>';
+ }else if(view==='hist'){
+  h=`<select class="set" onchange="hs=this.value;draw()"><option value="">全種目（日付別）</option>${S.ex.map(e=>`<option value="${e.id}" ${hs===e.id?'selected':''}>${esc(e.n)}</option>`).join('')}</select>`;
+  const L=S.logs.filter(l=>!hs||l.ex===hs);
+  h+=[...new Set([...L,...(hs?[]:S.cardio||[])].map(l=>l.d))].sort().reverse().map(d=>`<h2>${d}</h2>`+(hs?'':copyBtn(d))+[...new Set(L.filter(l=>l.d===d).map(l=>l.ex))].map(id=>`<h3>${esc(ex(id)?.n??'不明')}</h3><small>${esc(note(d,id))}</small>${of(id,d).map(btn).join('')}`).join('')+(hs?'':cardioDay(d))).join('')||'<p>記録はまだありません。</p>';
+ }else{
+  h=`<h2>アラーム</h2><label class="row"><input type="checkbox" ${S.voice?'checked':''} onchange="S.voice=this.checked;save()">終了を音声で知らせる（表示中のみ）</label><label class="row"><input type="checkbox" ${S.sc?'checked':''} onchange="S.sc=this.checked;save()">ロック中も鳴らす（ショートカット「休憩タイマー」を起動）</label><h2>バックアップ</h2><div class="row"><button class="g p" onclick="backup()">書き出す</button><button class="g" onclick="$('#f').click()">復元する</button></div><input id="f" type="file" accept=".json" hidden onchange="restore(this.files[0])">
+  <label class="row"><input type="checkbox" ${S.auto?'checked':''} onchange="S.auto=this.checked;save()">記録後に休憩タイマーを自動開始</label>
+  <div class="row"><button class="g" onclick="editEx()">種目を追加</button><button class="g" onclick="editCat(-1)">カテゴリー追加</button></div>`+
+  S.cats.map((c,i)=>`<h3 onclick="editCat(${i})">${esc(c)} <small>名前を編集</small></h3>`+S.ex.filter(e=>e.c===c).map(e=>`<button class="set" onclick="editEx('${e.id}')">${e.fav?'★ ':''}${esc(e.n)}${e.hide?' <small>非表示</small>':''}</button>`).join('')).join('');
+ }
+ $('#m').innerHTML=h;$('#act').innerHTML=act;$('#timer').hidden=view!=='rec';
+ ['rec','cardio','hist','set'].forEach(v=>$('#t-'+v).className=v===view?'p':'');
+}
+function pick(id){cur=id;if(!S.start){S.start=Date.now();save()}draw();scrollTo(0,0)}
+function bump(id,s){const i=$('#'+id);i.value=Math.max(0,Math.round((+i.value+s)*100)/100)}
+function record(){
+ const w=$('#w').value,r=+$('#r').value;
+ if(Date.now()-busy<800)return;
+ if(w===''||+w<0||!Number.isInteger(r)||r<1)return alert('重量と回数を確認してください');
+ busy=Date.now();S.logs.push({id:uid(),d:day(),ex:cur,w:+w,r});
+ if(S.auto)start(S.rest);else unlock();
+ save();draw();navigator.vibrate?.(50);
+ const b=$('#act button');b.textContent='✓ 記録しました';b.classList.add('done');setTimeout(draw,800);
+}
+function finish(){if(confirm('トレーニングを終了しますか？')){S.start=S.end=S.left=S.done=0;save();draw()}}
+function form(title,fields,ok,del){
+ const d=$('#d');
+ d.innerHTML=`<form method="dialog"><h3>${title}</h3>${fields}<div class="row"><button class="g p" value="ok">保存</button><button class="g" value="" formnovalidate>やめる</button></div>${del?'<button value="del" formnovalidate>削除</button>':''}</form>`;
+ d.returnValue='';
+ d.onclose=()=>{const v=d.returnValue;if(v==='ok')ok(d.querySelector('form').elements);else if(v==='del'&&confirm('削除しますか？'))del();else return;save();draw()};
+ d.showModal();
+}
+function editSet(id){const l=S.logs.find(x=>x.id===id);
+ form('セットを編集',`重量<input name="w" type="number" step="any" min="0" required value="${+l.w}">回数<input name="r" type="number" min="1" required value="${+l.r}">`,f=>{l.w=+f.w.value;l.r=+f.r.value},()=>S.logs=S.logs.filter(x=>x!==l))}
+function editEx(id){const e=ex(id)||{n:'',c:S.cats[0],step:2.5};
+ form('種目',`名前<input name="n" required value="${esc(e.n)}">カテゴリー<select name="c">${S.cats.map(c=>`<option ${c===e.c?'selected':''}>${esc(c)}</option>`).join('')}</select>重量の刻み (kg)<input name="s" type="number" step="any" min="0.25" required value="${+e.step}"><label><input type="checkbox" name="fav" ${e.fav?'checked':''} style="width:auto">お気に入り</label> <label><input type="checkbox" name="hide" ${e.hide?'checked':''} style="width:auto">非表示</label>`,
+ f=>{Object.assign(e,{n:f.n.value,c:f.c.value,step:+f.s.value,fav:f.fav.checked,hide:f.hide.checked});if(!id)S.ex.push({...e,id:uid()})},
+ id&&(()=>{if(S.logs.some(l=>l.ex===id))e.hide=true;else S.ex=S.ex.filter(x=>x!==e)}))}
+function editCat(i){const old=S.cats[i]||'';
+ form('カテゴリー',`<input name="n" required value="${esc(old)}">`,f=>{const n=f.n.value;if(S.cats.includes(n)||n==='★')return;if(i<0)S.cats.push(n);else{S.cats[i]=n;S.ex.forEach(e=>{if(e.c===old)e.c=n});if(cat===old)cat=n}})}
+async function backup(){
+ const file=new File([JSON.stringify(S)],`kintore-${day()}.json`,{type:'application/json'});
+ if(navigator.canShare?.({files:[file]}))return navigator.share({files:[file]}).catch(()=>{});
+ const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();
+}
+async function restore(f){try{
+ const n=JSON.parse(await f.text());
+ if(n.v!==1||![n.cats,n.ex,n.logs].every(Array.isArray)||![...n.ex,...n.logs,...(n.cardio||[])].every(x=>/^[a-z0-9]+$/.test(x.id)))throw 0;
+ if(confirm(`今のデータを置き換えます（バックアップは${n.logs.length}セット）`)){S=n;save();draw()}
+}catch{alert('このファイルは復元できません')}}
+let ac,lock;
+function unlock(){ac??=new AudioContext();ac.resume()}
+function beep(){if(S.voice&&window.speechSynthesis)speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance('休憩終了'),{lang:'ja-JP'}));if(!ac)return;for(let i=0;i<3;i++){const o=ac.createOscillator();o.frequency.value=880;o.connect(ac.destination);o.start(ac.currentTime+i*.35);o.stop(ac.currentTime+i*.35+.2)}}
+const wake=()=>navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});
+function start(s){unlock();const now=Date.now();if(!S.left){S.t0=now;S.total=s}S.end=now+s*1000;S.left=S.done=0;save();wake();tick();
+ if(S.sc)location.href='shortcuts://run-shortcut?name='+encodeURIComponent('休憩タイマー')+'&input=text&text='+Math.round(s)}
+function toggle(){if(S.end){S.left=Math.ceil((S.end-Date.now())/1000);S.end=0;save();tick()}else start(S.left||S.rest)}
+function reset(){S.end=S.left=S.done=0;save();tick()}
+function preset(s){S.rest=s;reset()}
+function custom(){form('休憩時間（秒）',`<input name="s" type="number" min="1" required value="${+S.rest}">`,f=>{S.rest=+f.s.value;S.end=S.left=S.done=0;tick()})}
+const mm=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+const hms=t=>new Date(t).toLocaleTimeString('ja-JP');
+function tick(){
+ if(S.end&&Date.now()>=S.end){if(Date.now()-S.end<3000)beep();S.done=S.end;S.end=S.left=0;save();lock?.release()}
+ const n=S.end?Math.ceil((S.end-Date.now())/1000):S.left||(S.done?0:S.rest);
+ $('#time').textContent=S.done?'休憩終了':mm(n);$('#time').style.fontSize=S.done?'20px':'';
+ $('#ring').style.setProperty('--p',S.end||S.left?n/(S.total||S.rest):S.done?0:1);
+ $('#info').textContent=S.end?`開始 ${hms(S.t0)} → 終了予定 ${hms(S.end)}`:S.done?`${hms(S.done)} に終了`:S.left?'一時停止中':`休憩 ${S.rest}秒`;
+ $('#tg').textContent=S.end?'一時停止':'開始';
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&db){tick();if(S.end)wake()}});
+$('#pre').innerHTML=[30,60,90,120,180].map(s=>`<button onclick="preset(${s})">${s}秒</button>`).join('');
+setInterval(()=>{if(!db)return;if(S.end)tick();const e=$('#el');if(e)e.textContent=mm(Math.floor((Date.now()-S.start)/1000))},250);
+navigator.serviceWorker?.register('sw.js');
+</script></body></html>
